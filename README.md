@@ -1,15 +1,10 @@
-# Control de un receptor Mould King MK6.0 desde Python
+# Control de un receptor Mould King 6.0 desde Python
 
-Receptor de 6 canales (puertos A a F) compatible con motores Power Functions,
-con mando de 2.4 GHz y modo Bluetooth.
+Receptor de 6 canales (puertos A a F) compatible con motores Power Functions, con mando de 2.4 GHz y modo Bluetooth.
 
-Lo importante: **el receptor no usa GATT ni emparejamiento**. Se controla
-emitiendo anuncios BLE no conectables con datos de fabricante `0xFFF0`. El
-anuncio lleva dentro una trama del chip XN297L (preambulo `71 0F 55`,
-direccion RF `C1..C5`, CRC16 y dos pasadas de whitening). Por eso no hay que
-conectarse a nada: hay que **emitir**, y el receptor obedece.
+Lo importante: **el receptor no usa GATT ni emparejamiento**. Se controla emitiendo anuncios BLE no conectables con datos de fabricante `0xFFF0`. El anuncio lleva dentro una trama del chip XN297L (preambulo `71 0F 55`, direccion RF `C1..C5`, CRC16 y dos pasadas de whitening). Por eso no hay que conectarse a nada: hay que **emitir**, y el receptor obedece. El receptor registra al emisor cuando enciende, a partir de ahí no acepta señales de otros emisores, para hacerlo debe apagarse y encenders de nuevo
 
-## Que hay aqui
+## Contenido
 
 | Archivo | Contenido |
 |---|---|
@@ -46,7 +41,7 @@ Cada canal es un byte: `0x00` atras a tope, `0x80` parado, `0xFF` alante a
 tope. El primer byte indica el slot del receptor (1, 2 o 3) y el ultimo es su
 complemento a 1. Los dos bytes del `app_id` identifican al emisor.
 
-## Cuatro detalles que hacen perder horas
+## Puntos importantes
 
 1. **El receptor aprende el app_id.** La primera trama de conexion que recibe
    tras encenderse fija ese identificador, y despues ignora tramas de otro.
@@ -70,7 +65,7 @@ complemento a 1. Los dos bytes del `app_id` identifican al emisor.
 | micro:bit V2 | Ya existe firmware hecho | Poco practico para robotica en PC |
 | Windows con WinRT | Sin hardware extra | Requiere el paquete `winsdk` o un ayudante en C# |
 
-Proyectos que ya lo hacen, todos abiertos:
+Proyectos que ya lo hacen (opensource):
 
 * `J0EK3R/mkconnect-python` (MIT), la misma idea en Linux con socket de
   gestion de BlueZ.
@@ -79,7 +74,7 @@ Proyectos que ya lo hacen, todos abiertos:
 * `imurvai/brickcontroller2` y `J0EK3R/brickcontroller2-dissector`, la app
   original y el analizador de Wireshark con toda la documentacion.
 * `J0EK3R/bluetooth-protocols`, el documento `MouldKing/MK6.0.md`, que es la
-  referencia mas completa que existe del protocolo.
+  referencia mas completa del protocolo.
 
 ## Estado de las pruebas
 
@@ -98,3 +93,7 @@ Proyectos que ya lo hacen, todos abiertos:
 ## Licencia
 
 GPL-3.0. Ver `LICENSE`.
+
+
+
+
