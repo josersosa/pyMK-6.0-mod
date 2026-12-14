@@ -21,7 +21,6 @@ conectarse a nada: hay que **emitir**, y el receptor obedece.
 | `prueba_conexion.py` | Prueba guiada de conexion y motores A..F, uno por uno y en ambos sentidos, con espera para encender el receptor |
 | `instalar_nopasswd.sh` | Instala reglas sudoers para estos scripts |
 | `DOCUMENTACION_TECNICA.md` | Documentacion completa, plan de pruebas, motores, direccion y sensores |
-| `ARTICULO_BLOG.md` | Esquema y borrador del articulo |
 | `test_mk6_protocol.py`, `test_hci.py`, `test_motion.py` | 29 pruebas |
 | `LICENSE` | GPL-3.0 |
 
