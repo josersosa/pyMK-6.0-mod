@@ -19,9 +19,14 @@ conectarse a nada: hay que **emitir**, y el receptor obedece.
 | `demo.py` | Ejemplo de uso, con vista previa sin radio y modo real |
 | `robot_demo.py` | Bucle de control a 20 Hz con rampas |
 | `prueba_conexion.py` | Prueba guiada de conexion y motores A..F, uno por uno y en ambos sentidos, con espera para encender el receptor |
-| `instalar_nopasswd.sh` | Instala reglas sudoers para estos scripts |
-| `DOCUMENTACION_TECNICA.md` | Documentacion completa, plan de pruebas, motores, direccion y sensores |
-| `test_mk6_protocol.py`, `test_hci.py`, `test_motion.py` | 29 pruebas |
+| `mk6_controller.py` | Controlador con armado/desarmado, conexion, movimientos temporizados, rampas, lease y failsafe |
+| `mcp_core.py` | Nucleo MCP (JSON-RPC 2.0) y catalogo de herramientas |
+| `mk6_mcp.py` | Servidor MCP por Streamable HTTP o stdio; token, origen, TLS opcional |
+| `mk6_mcp_stdio.py` | Puente stdio a HTTP para clientes MCP que solo hablan stdio |
+| `mk6-mcp.service`, `instalar_mcp.sh` | Unidad systemd de ejemplo e instalador con firewall opcional |
+| `instalar_nopasswd.sh` | Instala reglas sudoers para los scripts de emision directa |
+| `DOCUMENTACION_TECNICA.md` | Documentacion completa, plan de pruebas, motores, direccion, sensores y MCP |
+| `test_mk6_protocol.py`, `test_hci.py`, `test_motion.py`, `test_mk6_controller.py`, `test_mcp_core.py`, `test_mcp_transport.py` | 70 pruebas |
 | `LICENSE` | GPL-3.0 |
 
 Comprobacion rapida:
@@ -80,6 +85,109 @@ Proyectos que ya lo hacen, todos abiertos:
   original y el analizador de Wireshark con toda la documentacion.
 * `J0EK3R/bluetooth-protocols`, el documento `MouldKing/MK6.0.md`, que es la
   referencia mas completa que existe del protocolo.
+
+## Servicio MCP para agentes de IA
+
+El proyecto incluye un servidor MCP (Model Context Protocol) para que agentes
+de IA controlen los motores mediante herramientas. El proceso que corre en la
+Radxa/Raspberry es el unico dueno de `hci0`; los clientes locales o de la LAN
+hablan con el por Streamable HTTP en `/mcp`. No hay dependencias externas:
+todo usa Python estandar.
+
+```
+opencode local / LAN / Hermes / otro cliente
+        |  Streamable HTTP /mcp (Bearer token)
+        v
+mk6_mcp.py -> mk6_controller.py -> linux_hci.py -> hci0 -> receptor MK6.0
+        ^
+cliente solo-stdio -> mk6_mcp_stdio.py (puente)
+```
+
+### Token y configuracion
+
+El token Bearer se guarda en el `.env` del directorio padre del repositorio
+(`../.env`, permisos 600; ver `.env.example`). El servidor lo busca en el
+directorio actual, en `codigo/` y en el directorio padre; tambien se puede
+indicar con `--env-file`. Ademas acepta variables `MK6_MCP_*` y argumentos de
+linea de comandos; la prioridad es CLI > entorno > `.env` > valores por
+defecto.
+
+```bash
+cd codigo
+
+# Prueba local sin radio ni root: escucha en 127.0.0.1:8765/mcp
+python3 mk6_mcp.py --sim
+
+# Servicio real con la configuracion del .env (requiere root para HCI)
+sudo python3 mk6_mcp.py --transport http --env-file ../.env
+
+# Otro equipo de la LAN: poner MK6_MCP_HOST=0.0.0.0 en .env o pasar --host
+sudo python3 mk6_mcp.py --host 0.0.0.0 --env-file ../.env
+
+# stdio directo para un solo cliente local (sin HTTP)
+python3 mk6_mcp.py --transport stdio --sim
+
+# Puente stdio->HTTP para clientes que solo hablan stdio
+python3 mk6_mcp_stdio.py --url http://192.168.1.43:8765/mcp --env-file ../.env
+
+# Instalar como servicio systemd (y abrir ufw solo para la LAN si esta activo)
+sudo bash instalar_mcp.sh
+```
+
+Seguridad por defecto: bind solo en `127.0.0.1`, token obligatorio para HTTP
+(salvo `--insecure-no-auth` en loopback), validacion de `Origin`, limite de
+cuerpo, TLS opcional (`--tls-cert`/`--tls-key`). Para LAN, configura el host,
+abre el puerto `8765/tcp` solo para tu subred y usa token; no lo expongas a
+Internet.
+
+### Herramientas MCP
+
+| Herramienta | Uso |
+|---|---|
+| `mk6_status` | Estado del servicio, radio, armado, conexion, canales y ultimo error |
+| `mk6_arm` | Arma la sesion (slot opcional 1..3). Sin armar no se mueve nada |
+| `mk6_connect` | Emite la conexion y deja mando neutral; `wait_s` para encender el receptor |
+| `mk6_move` | Mueve canales A..F con duracion acotada y rampa; termina siempre a cero |
+| `mk6_drive` | Atajo gas/giro para orugas en A/B; tambien termina a cero |
+| `mk6_stop` | Parada inmediata a cero, preempta un movimiento en curso |
+| `mk6_disarm` | Para, deja neutral, desactiva el anuncio y libera la radio |
+
+Los movimientos son **bloqueantes y temporizados**: la llamada dura
+`duration_ms` (maximo 5000 por defecto) y el servidor garantiza el retorno a
+punto muerto aunque el cliente desaparezca. Solo hay un movimiento activo a la
+vez; otro devuelve `busy` y `mk6_stop` puede cortarlo. La sesion se desarma
+sola tras `MK6_MCP_IDLE_RELEASE_S` segundos sin actividad (120 por defecto; 0
+lo desactiva). v1 trabaja con un solo slot activo.
+
+No hay acuse del receptor: el estado refleja lo comandado. El failsafe del
+receptor es de unos 2 s y el interruptor fisico sigue siendo la unica parada
+de emergencia real. Si el proceso muere con `SIGKILL` en mitad de un
+movimiento, el adaptador puede seguir emitiendo el ultimo valor; un worker
+watchdog queda para una fase posterior.
+
+### Configurar opencode como cliente
+
+Opcion recomendada (servidor remoto en la misma Radxa o en la LAN):
+
+```jsonc
+{
+  "mcp": {
+    "mk6": {
+      "type": "remote",
+      "url": "http://192.168.1.43:8765/mcp",
+      "enabled": true,
+      "oauth": false,
+      "protocol": "legacy",
+      "headers": { "Authorization": "Bearer {env:MK6_MCP_TOKEN}" }
+    }
+  }
+}
+```
+
+En local usa `http://127.0.0.1:8765/mcp`. Si el cliente solo admite stdio,
+configura como servidor local el comando `python3 mk6_mcp_stdio.py --url ...`
+con `MK6_MCP_TOKEN` en el entorno o `--env-file`. La skill
+`.opencode/skills/mk6-mcp/SKILL.md` describe el flujo seguro para agentes.
 
 ## Estado de las pruebas
 

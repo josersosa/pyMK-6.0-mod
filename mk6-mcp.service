@@ -1,0 +1,17 @@
+[Unit]
+Description=Servidor MCP para el receptor Mould King MK6.0
+After=bluetooth.target
+Wants=bluetooth.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/home/radxa/Projects/mould-king-6.0-module/codigo
+ExecStart=/usr/bin/python3 /home/radxa/Projects/mould-king-6.0-module/codigo/mk6_mcp.py --transport http --env-file /home/radxa/Projects/mould-king-6.0-module/.env
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=5
+KillSignal=SIGTERM
+
+[Install]
+WantedBy=multi-user.target

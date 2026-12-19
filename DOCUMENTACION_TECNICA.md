@@ -144,9 +144,15 @@ este modulo, y coincide byte a byte.
 | `linux_hci.py` | Emisor de anuncios por HCI en crudo | Comandos probados, radio sin probar |
 | `demo.py` | Demostracion con vista previa y modo real | Vista previa probada |
 | `robot_demo.py` | Bucle de control a 20 Hz con rampas | Vista previa probada |
-| `test_mk6_protocol.py`, `test_hci.py`, `test_motion.py` | 29 pruebas | Todas en verde |
+| `prueba_conexion.py` | Prueba guiada de conexion y motores A..F | Uso en banco |
+| `mk6_controller.py` | Armado, conexion, movimientos temporizados, rampas, lease y failsafe | Probado con emisor simulado |
+| `mcp_core.py` | Nucleo MCP (JSON-RPC 2.0) y catalogo de herramientas | Probado con pruebas unitarias |
+| `mk6_mcp.py` | Servidor MCP por Streamable HTTP o stdio; token, origen y TLS opcional | HTTP y stdio probados; radio pendiente de banco MCP |
+| `mk6_mcp_stdio.py` | Puente stdio a HTTP para clientes solo-stdio | Probado contra servidor local |
+| `mk6-mcp.service`, `instalar_mcp.sh` | Unidad systemd e instalador con firewall opcional | Plantilla y script listos para revisar |
+| `test_mk6_protocol.py`, `test_hci.py`, `test_motion.py`, `test_mk6_controller.py`, `test_mcp_core.py`, `test_mcp_transport.py` | 70 pruebas | Todas en verde |
 
-Las 29 pruebas se ejecutan con:
+Las 70 pruebas se ejecutan con:
 
 ```
 python3 -m unittest discover -p "test_*.py"
@@ -184,6 +190,120 @@ while True:
 Enviar diez veces por segundo es mas que suficiente. El controlador repite el
 anuncio cada 20 o 30 ms por su cuenta, asi que el receptor nunca se queda sin
 senal aunque el programa piense despacio.
+
+### 4.3 Servicio MCP para agentes de IA
+
+El proyecto incorpora un servidor MCP (Model Context Protocol) para que
+agentes de IA como opencode, Hermes o cualquier cliente compatible puedan
+controlar los motores. Todo esta implementado con la biblioteca estandar de
+Python: no se instala el SDK de MCP ni ninguna otra dependencia.
+
+Arquitectura:
+
+```
+opencode local / LAN / Hermes / otro cliente
+        |  Streamable HTTP /mcp (Bearer token)
+        v
+mk6_mcp.py -> mk6_controller.py -> linux_hci.py -> hci0 -> receptor MK6.0
+        ^
+cliente solo-stdio -> mk6_mcp_stdio.py (puente stdio -> HTTP)
+```
+
+Un unico proceso en la maquina con Bluetooth (la Radxa o una Raspberry Pi) es
+dueno de `hci0`. Los clientes de la LAN no abren la radio: se conectan al
+servicio. Si un cliente solo habla stdio, `mk6_mcp_stdio.py` traduce las lineas
+JSON-RPC a peticiones HTTP contra ese mismo servicio, de modo que nunca hay dos
+procesos emitiendo a la vez.
+
+#### Transportes y protocolo
+
+- **Streamable HTTP** en `/mcp`, con respuestas JSON (sin SSE en v1; `GET`
+  devuelve 405 y las notificaciones 202). Es el transporte recomendado para
+  local y LAN.
+- **stdio directo** (`--transport stdio`) para un unico cliente local o
+  pruebas sin red.
+- **Handshake clasico** `initialize` (versiones 2025-11-25, 2025-06-18 y
+  2025-03-26). En opencode 1.19.6 se configura `"protocol": "legacy"` para
+  evitar la sonda de la revision moderna.
+- **Doble era (2026-07-28)**: la revision moderna elimina el `initialize` y
+  lleva version, identidad y capacidades en `_meta` en cada peticion, ademas
+  de exigir `server/discover`. Un servidor de doble era atiende clientes
+  clasicos y modernos en el mismo endpoint. Implica implementar y probar dos
+  caminos de protocolo y sus errores de version; en v1 no se hace: se usa el
+  camino clasico y se deja la doble era como mejora posterior.
+
+#### Herramientas
+
+| Herramienta | Argumentos | Efecto |
+|---|---|---|
+| `mk6_status` | ninguno | Estado de radio, armado, conexion, canales, busy, limites y ultimo error |
+| `mk6_arm` | `slot` 1..3 opcional | Arma la sesion y reinicia el temporizador de inactividad |
+| `mk6_connect` | `slot` opcional, `wait_s` 0..10 | Emite la trama de conexion, espera para encender el receptor y deja mando neutral |
+| `mk6_move` | `channels` A..F (-1..1), `duration_ms`, `ramp` | Mueve de forma bloqueante y termina siempre con los canales a cero |
+| `mk6_drive` | `throttle`, `steer`, `duration_ms`, `ramp` | Mezcla gas/giro en A/B y termina a cero |
+| `mk6_stop` | ninguno | Parada inmediata sin rampa; preempta un movimiento y mantiene el anuncio neutral |
+| `mk6_disarm` | ninguno | Para, deja neutral, desactiva el anuncio, desarma y libera la radio |
+
+Los canales omitidos en `mk6_move` quedan a cero. `duration_ms` esta limitado
+entre 50 y `MK6_MCP_MAX_DURATION_MS` (5000 por defecto). v1 trabaja con un
+solo slot activo; para cambiar de slot hay que desarmar. La sesion arranca
+desarmada y se desarma sola tras `MK6_MCP_IDLE_RELEASE_S` segundos sin
+actividad (120 por defecto; 0 desactiva el auto-release). Sin acuse del
+receptor, el estado refleja lo comandado.
+
+#### Movimientos bloqueantes frente a asincronos
+
+En v1 cada movimiento es una llamada **bloqueante y temporizada**: el servidor
+ejecuta el bucle a `MK6_MCP_UPDATE_HZ` (20 Hz), aplica la rampa, mantiene el
+valor durante `duration_ms` y vuelve a punto muerto antes de responder. La
+duracion maxima acota el peor caso y el cliente no necesita mantener el turno
+para que el robot se pare. Si otro cliente llama a `mk6_stop`, se activa un
+evento que despierta el bucle, se escribe neutral y se espera la parada; si
+llega otro movimiento mientras hay uno activo, devuelve error `busy`.
+
+La alternativa asincrona seria `start_motion` + `update_motion` +
+`stop_motion` con un lease: la primera llamada arranca un hilo de fondo y
+responde al instante; el agente envia refrescos periodicos y si dejan de
+llegar, el servidor para. Permite trayectorias continuas y control a mas
+frecuencia desde el cliente, pero deja un estado de movimiento vivo entre
+llamadas, anade carreras entre refrescos y parada, y es mas facil que un
+agente se olvide de refrescar o de parar. Para un agente conversacional que
+ejecuta maniobras cortas, la version bloqueante es mas segura y predecible;
+si mas adelante se necesita control continuo (joystick, vision, trayectoria),
+se puede anadir la API asincrona como herramientas separadas manteniendo
+`mk6_stop` y el lease de inactividad.
+
+#### Token, LAN, TLS y firewall
+
+El token HTTP se guarda en el `.env` del directorio padre del repositorio
+(`../.env`, permisos 0600) o en un archivo indicado con `--token-file`; hay
+una plantilla en `.env.example`. El servidor busca `.env` en el directorio
+actual, en `codigo/` y en el padre, y admite variables `MK6_MCP_*` y opciones
+CLI. Prioridad: CLI > entorno > `.env` > valores por defecto.
+
+- Por defecto escucha en `127.0.0.1:8765` y exige token (`Authorization:
+  Bearer`). `--insecure-no-auth` solo se acepta en loopback y es para pruebas.
+- `--host 0.0.0.0` o `MK6_MCP_HOST=0.0.0.0` habilita la LAN. Conviene reservar
+  IP o usar nombre en el DHCP.
+- Se valida `Origin` (sin `Origin` se admite para clientes no navegador; un
+  origen de navegador debe estar en `--allow-origin`/`MK6_MCP_ALLOW_ORIGINS`),
+  se limita el cuerpo (`MK6_MCP_MAX_BODY_BYTES`) y se rechazan versiones de
+  protocolo no soportadas.
+- TLS es opcional con `--tls-cert`/`--tls-key` (contexto `ssl` de la
+  biblioteca estandar). Sin TLS, el token viaja en claro: usalo solo en una
+  LAN confiable o pon un proxy inverso TLS.
+- `instalar_mcp.sh` instala `/etc/systemd/system/mk6-mcp.service`; si detecta
+  `ufw` activo y el host no es loopback, abre el puerto solo para la subred
+  local (`/24` detectada). Sin `ufw`, imprime el aviso para configurar el
+  firewall a mano.
+- No exponer el servicio a Internet. El anuncio vive en el controlador: si el
+  proceso muere con `SIGKILL` en mitad de un movimiento, el adaptador puede
+  seguir emitiendo hasta que el receptor pierda la senal. El worker watchdog
+  con pipe queda para una fase posterior.
+
+Logs siempre a `stderr` (o `journalctl -u mk6-mcp -f`); el token no se
+registra. El servidor envia instrucciones de seguridad en `initialize` y la
+skill `.opencode/skills/mk6-mcp/SKILL.md` guia el uso desde opencode.
 
 ## 5. Puesta en marcha segun el sistema
 
@@ -515,6 +635,11 @@ encoder y una IMU la estimacion aguanta bastante mejor.
 6. **Es una emulacion, no un protocolo documentado por el fabricante.** Todo lo
    que hay aqui procede de ingenieria inversa abierta y puede cambiar entre
    revisiones del modulo.
+7. **El MCP no anade telemetria ni parada de emergencia.** Los movimientos
+   bloqueantes y el auto-release reducen el riesgo, pero el failsafe del
+   receptor sigue siendo de ~2 s y un `SIGKILL` en mitad de una maniobra puede
+   dejar el ultimo anuncio en el controlador. En LAN, el token viaja en claro
+   si no se activa TLS; el servicio no debe exponerse a Internet.
 
 ## 12. Siguientes pasos
 
@@ -522,6 +647,9 @@ encoder y una IMU la estimacion aguanta bastante mejor.
 2. Ejecutar P2 a P7 con un motor y anotar los resultados en las tablas.
 3. Elegir la direccion: servo o motor de paso, y montar el coprocesador.
 4. Solo despues, meter vision o planificacion.
+5. Validar el servicio MCP en banco (P2, P6 y parada/release), configurar
+   opencode local y desde la LAN, y dejar para despues el worker watchdog, la
+   doble era MCP 2026-07-28, TLS gestionado y el soporte de varios slots.
 
 ## 13. Creditos y licencias
 

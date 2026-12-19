@@ -6,4 +6,7 @@ __pycache__/
 venv/
 .idea/
 .vscode/
+.env
+.env.*
+!.env.example
 mk6-control.zip
