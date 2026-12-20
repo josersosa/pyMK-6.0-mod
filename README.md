@@ -94,14 +94,46 @@ Radxa/Raspberry es el unico dueno de `hci0`; los clientes locales o de la LAN
 hablan con el por Streamable HTTP en `/mcp`. No hay dependencias externas:
 todo usa Python estandar.
 
+```mermaid
+flowchart LR
+    subgraph Clientes [Clientes MCP]
+        LOCAL["opencode local"]
+        REMOTE["opencode / Hermes en LAN"]
+        STDIO["Cliente solo stdio"]
+    end
+
+    subgraph Servicio [Radxa / Raspberry - un solo proceso dueno de hci0]
+        HTTP["mk6_mcp.py<br/>HTTP /mcp<br/>token, Origin, TLS opcional"]
+        BRIDGE["mk6_mcp_stdio.py<br/>puente stdio -> HTTP"]
+        CORE["mcp_core.py<br/>JSON-RPC y herramientas"]
+        CTRL["mk6_controller.py<br/>armado, slot, lease, movimiento"]
+        CODEC["mk6_protocol.py<br/>tramas MK6.0 y estado"]
+        MOTION["motion.py<br/>rampas y mezclas"]
+        HCI["linux_hci.py<br/>HCI en crudo"]
+    end
+
+    subgraph Radio [Enlace BLE]
+        ADV["hci0<br/>advertising no conectable"]
+        RX["Receptor MK6.0<br/>canales A..F"]
+    end
+
+    LOCAL -->|"HTTP POST /mcp<br/>Bearer token"| HTTP
+    REMOTE -->|"HTTP POST /mcp<br/>Bearer token"| HTTP
+    STDIO -->|"stdio JSON-RPC"| BRIDGE
+    BRIDGE -->|"HTTP POST /mcp<br/>Bearer token"| HTTP
+    HTTP --> CORE
+    CORE --> CTRL
+    CTRL --> CODEC
+    CTRL --> MOTION
+    CTRL --> HCI
+    HCI -->|"datos fabricante 0xFFF0"| ADV
+    ADV -->|"sin GATT ni pairing"| RX
+    CTRL -.->|"sin telemetria<br/>failsafe ~2 s"| RX
 ```
-opencode local / LAN / Hermes / otro cliente
-        |  Streamable HTTP /mcp (Bearer token)
-        v
-mk6_mcp.py -> mk6_controller.py -> linux_hci.py -> hci0 -> receptor MK6.0
-        ^
-cliente solo-stdio -> mk6_mcp_stdio.py (puente)
-```
+
+El transporte recomendado es HTTP. `mk6_mcp.py --transport stdio` sirve para un
+cliente local directo, y `mk6_mcp_stdio.py` permite reutilizar el mismo
+servicio HTTP desde un cliente que solo habla stdio.
 
 ### Token y configuracion
 
