@@ -150,6 +150,7 @@ este modulo, y coincide byte a byte.
 | `mk6_mcp.py` | Servidor MCP por Streamable HTTP o stdio; token, origen y TLS opcional | HTTP y stdio probados; radio pendiente de banco MCP |
 | `mk6_mcp_stdio.py` | Puente stdio a HTTP para clientes solo-stdio | Probado contra servidor local |
 | `mk6-mcp.service`, `instalar_mcp.sh` | Unidad systemd e instalador con firewall opcional | Plantilla y script listos para revisar |
+| `skills/mk6-mcp/SKILL.md`, `skills/mk6-live-test/SKILL.md`, `skills/mk6-protocol/SKILL.md` | Fuentes versionadas de las skills de opencode para control MCP, pruebas reales y protocolo | Copiadas de `.opencode/skills/` |
 | `test_mk6_protocol.py`, `test_hci.py`, `test_motion.py`, `test_mk6_controller.py`, `test_mcp_core.py`, `test_mcp_transport.py` | 70 pruebas | Todas en verde |
 
 Las 70 pruebas se ejecutan con:
@@ -200,13 +201,41 @@ Python: no se instala el SDK de MCP ni ninguna otra dependencia.
 
 Arquitectura:
 
-```
-opencode local / LAN / Hermes / otro cliente
-        |  Streamable HTTP /mcp (Bearer token)
-        v
-mk6_mcp.py -> mk6_controller.py -> linux_hci.py -> hci0 -> receptor MK6.0
-        ^
-cliente solo-stdio -> mk6_mcp_stdio.py (puente stdio -> HTTP)
+```mermaid
+flowchart LR
+    subgraph Clientes [Clientes MCP]
+        LOCAL["opencode local"]
+        REMOTE["opencode / Hermes en LAN"]
+        STDIO["Cliente solo stdio"]
+    end
+
+    subgraph Servicio [Radxa / Raspberry - un solo proceso dueno de hci0]
+        HTTP["mk6_mcp.py<br/>HTTP /mcp<br/>token, Origin, TLS opcional"]
+        BRIDGE["mk6_mcp_stdio.py<br/>puente stdio -> HTTP"]
+        CORE["mcp_core.py<br/>JSON-RPC y herramientas"]
+        CTRL["mk6_controller.py<br/>armado, slot, lease, movimiento"]
+        CODEC["mk6_protocol.py<br/>tramas MK6.0 y estado"]
+        MOTION["motion.py<br/>rampas y mezclas"]
+        HCI["linux_hci.py<br/>HCI en crudo"]
+    end
+
+    subgraph Radio [Enlace BLE]
+        ADV["hci0<br/>advertising no conectable"]
+        RX["Receptor MK6.0<br/>canales A..F"]
+    end
+
+    LOCAL -->|"HTTP POST /mcp<br/>Bearer token"| HTTP
+    REMOTE -->|"HTTP POST /mcp<br/>Bearer token"| HTTP
+    STDIO -->|"stdio JSON-RPC"| BRIDGE
+    BRIDGE -->|"HTTP POST /mcp<br/>Bearer token"| HTTP
+    HTTP --> CORE
+    CORE --> CTRL
+    CTRL --> CODEC
+    CTRL --> MOTION
+    CTRL --> HCI
+    HCI -->|"datos fabricante 0xFFF0"| ADV
+    ADV -->|"sin GATT ni pairing"| RX
+    CTRL -.->|"sin telemetria<br/>failsafe ~2 s"| RX
 ```
 
 Un unico proceso en la maquina con Bluetooth (la Radxa o una Raspberry Pi) es
@@ -349,7 +378,10 @@ Si el movimiento puede durar mas de 30 s, sube tambien el timeout del puente:
 
 Logs siempre a `stderr` (o `journalctl -u mk6-mcp -f`); el token no se
 registra. El servidor envia instrucciones de seguridad en `initialize` y la
-skill `.opencode/skills/mk6-mcp/SKILL.md` guia el uso desde opencode.
+skill `mk6-mcp` guia el uso desde opencode. Su fuente versionada esta en
+`skills/mk6-mcp/SKILL.md` (copia activa en
+`.opencode/skills/mk6-mcp/SKILL.md`); las skills `mk6-live-test` y
+`mk6-protocol` tambien se respaldan en `skills/`.
 
 ## 5. Puesta en marcha segun el sistema
 

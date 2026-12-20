@@ -26,6 +26,7 @@ conectarse a nada: hay que **emitir**, y el receptor obedece.
 | `mk6-mcp.service`, `instalar_mcp.sh` | Unidad systemd de ejemplo e instalador con firewall opcional |
 | `instalar_nopasswd.sh` | Instala reglas sudoers para los scripts de emision directa |
 | `DOCUMENTACION_TECNICA.md` | Documentacion completa, plan de pruebas, motores, direccion, sensores y MCP |
+| `skills/mk6-mcp/SKILL.md`, `skills/mk6-live-test/SKILL.md`, `skills/mk6-protocol/SKILL.md` | Fuentes versionadas de las skills de opencode para control MCP, pruebas reales y protocolo |
 | `test_mk6_protocol.py`, `test_hci.py`, `test_motion.py`, `test_mk6_controller.py`, `test_mcp_core.py`, `test_mcp_transport.py` | 70 pruebas |
 | `LICENSE` | GPL-3.0 |
 
@@ -268,8 +269,11 @@ Opcion recomendada (servidor remoto en la misma Radxa o en la LAN):
 
 En local usa `http://127.0.0.1:8765/mcp`. Si el cliente solo admite stdio,
 configura como servidor local el comando `python3 mk6_mcp_stdio.py --url ...`
-con `MK6_MCP_TOKEN` en el entorno o `--env-file`. La skill
-`.opencode/skills/mk6-mcp/SKILL.md` describe el flujo seguro para agentes.
+con `MK6_MCP_TOKEN` en el entorno o `--env-file`. La skill `mk6-mcp` describe
+el flujo seguro para agentes; su fuente versionada esta en
+`skills/mk6-mcp/SKILL.md` y la copia activa que carga opencode en
+`.opencode/skills/mk6-mcp/SKILL.md`. Las skills `mk6-live-test` y
+`mk6-protocol` tambien se respaldan en `skills/`.
 
 ## Estado de las pruebas
 
