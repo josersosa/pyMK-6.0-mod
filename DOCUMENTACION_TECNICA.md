@@ -281,6 +281,52 @@ una plantilla en `.env.example`. El servidor busca `.env` en el directorio
 actual, en `codigo/` y en el padre, y admite variables `MK6_MCP_*` y opciones
 CLI. Prioridad: CLI > entorno > `.env` > valores por defecto.
 
+#### Variables de configuracion
+
+La plantilla es `.env.example`; `python3 mk6_mcp.py --help` muestra las
+opciones CLI. Los booleanos aceptan `1`, `true`, `yes`, `si` u `on`.
+
+| Variable | CLI | Defecto | Notas |
+|---|---|---|---|
+| `MK6_MCP_TOKEN` | - | sin valor | Token Bearer; obligatorio en HTTP salvo loopback sin auth |
+| `MK6_MCP_TOKEN_FILE` | `--token-file` | - | Archivo con el token; alternativa a la variable |
+| `MK6_MCP_TRANSPORT` | `--transport` | `http` | `http` o `stdio` |
+| `MK6_MCP_HOST` | `--host` | `127.0.0.1` | `0.0.0.0` para escuchar en la LAN |
+| `MK6_MCP_PORT` | `--port` | `8765` | Puerto HTTP |
+| `MK6_MCP_PATH` | `--path` | `/mcp` | Ruta del endpoint HTTP |
+| `MK6_MCP_INSECURE_NO_AUTH` | `--insecure-no-auth` | `0` | Solo se permite en loopback |
+| `MK6_MCP_ALLOW_ORIGINS` | `--allow-origin` | vacio | Origenes separados por comas; CLI repetible |
+| `MK6_MCP_TLS_CERT` | `--tls-cert` | - | Certificado PEM; debe ir con la clave |
+| `MK6_MCP_TLS_KEY` | `--tls-key` | - | Clave PEM; debe ir con el certificado |
+| `MK6_MCP_MAX_BODY_BYTES` | `--max-body-bytes` | `65536` | Limite del cuerpo HTTP |
+| `MK6_MCP_HCI` | `--hci` | `0` | Indice del adaptador `hciN` |
+| `MK6_MCP_SLOT` | `--device` | `1` | Slot del receptor, 1..3 |
+| `MK6_MCP_APP_ID` | `--app-id` | `7BA7` | `app_id` de 2 bytes en hexadecimal |
+| `MK6_MCP_SIM` | `--sim` | `0` | Emisor simulado, sin radio |
+| `MK6_MCP_HARD_RESET` | `--hard-reset` | `0` | Reset HCI al conectar |
+| `MK6_MCP_MAX_DURATION_MS` | `--max-duration-ms` | `5000` | Maximo de `duration_ms` por movimiento |
+| `MK6_MCP_DEFAULT_DURATION_MS` | `--default-duration-ms` | `500` | Debe ser menor o igual que el maximo |
+| `MK6_MCP_IDLE_RELEASE_S` | `--idle-release-s` | `120` | Segundos sin actividad; `0` desactiva |
+| `MK6_MCP_UPDATE_HZ` | `--update-hz` | `20` | Frecuencia del bucle de movimiento |
+| `MK6_MCP_LOG_LEVEL` | `--log-level` | `INFO` | Solo entorno o CLI; no se lee del `.env` |
+
+`--env-file` es solo CLI. Sin el, se busca `.env` en el directorio actual, en
+`codigo/` y en el padre.
+
+Ejemplo para subir el maximo a 30 segundos:
+
+```bash
+MK6_MCP_MAX_DURATION_MS=30000
+MK6_MCP_DEFAULT_DURATION_MS=2000
+```
+
+```bash
+sudo python3 mk6_mcp.py --host 0.0.0.0 --env-file ../.env --max-duration-ms 30000
+```
+
+Si el movimiento puede durar mas de 30 s, sube tambien el timeout del puente:
+`python3 mk6_mcp_stdio.py ... --timeout 60`.
+
 - Por defecto escucha en `127.0.0.1:8765` y exige token (`Authorization:
   Bearer`). `--insecure-no-auth` solo se acepta en loopback y es para pruebas.
 - `--host 0.0.0.0` o `MK6_MCP_HOST=0.0.0.0` habilita la LAN. Conviene reservar
